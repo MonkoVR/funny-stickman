@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Ragdoll Stickman Game</title>
+  <style>
+    canvas {
+      background: #f0f0f0;
+      display: block;
+      margin: 0 auto;
+      border: 2px solid #333;
+    }
+  </style>
+</head>
+<body>
+<canvas id="canvas" width="1600" height="1000"></canvas>
+<script>
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+const gravity = 0.5;
+const friction = 0.99;
+const bounce = 0.9;
+
+let health = 100;
+let keys = {};
+
+document.addEventListener("keydown", (e) => keys[e.key.toLowerCase()] = true);
+document.addEventListener("keyup", (e) => keys[e.key.toLowerCase()] = false);
+
+class Point {
+  constructor(x, y, pinned = false) {
+    this.x = x;
+    this.y = y;
+    this.oldx = x;
+    this.oldy = y;
+    this.pinned = pinned;
+  }
+
+  update() {
+    if (this.pinned) return;
+    const vx = (this.x - this.oldx) * friction;
+    const vy = (this.y - this.oldy) * friction;
+
+    this.oldx = this.x;
+    this.oldy = this.y;
+    this.x += vx;
+    this.y += vy + gravity;
+  }
+
+  applyForce(xf, yf) {
+    if (this.pinned) return;
+    this.x += xf;
+    this.y += yf;
+  }
+
+  constrain() {
+    if (this.pinned) return;
+    const radius = 5;
+    if (this.x > canvas.width - radius) {
+      this.x = canvas.width - radius;
+      this.oldx = this.x + (this.x - this.oldx) * bounce;
+    } else if (this.x < radius) {
+      this.x = radius;
+      this.oldx = this.x + (this.x - this.oldx) * bounce;
+    }
+
+    if (this.y > canvas.height - radius) {
+      this.y = canvas.height - radius;
+      this.oldy = this.y + (this.y - this.oldy) * bounce;
+    } else if (this.y < radius) {
+      this.y = radius;
+      this.oldy = this.y + (this.y - this.oldy) * bounce;
+    }
+  }
+
+  draw(isHead = false) {
+    ctx.beginPath();
+    if (isHead) {
+      ctx.arc(this.x, this.y, 20, 0, Math.PI * 2);
+      ctx.fillStyle = "#222";
+    } else {
+      ctx.arc(this.x, this.y, 5, 0, Math.PI * 2);
+      ctx.fillStyle = "#000";
+    }
+    ctx.fill();
+  }
+}
+
+class Stick {
+  constructor(p1, p2, length = null) {
+    this.p1 = p1;
+    this.p2 = p2;
+    this.length = length || this.getLength();
+  }
+
+  getLength() {
+    return Math.hypot(this.p2.x - this.p1.x, this.p2.y - this.p1.y);
+  }
+
+  update() {
+    const dx = this.p2.x - this.p1.x;
+    const dy = this.p2.y - this.p1.y;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    const diff = this.length - dist;
+    const percent = diff / dist / 2;
+    const offsetX = dx * percent;
+    const offsetY = dy * percent;
+
+    if (!this.p1.pinned) {
+      this.p1.x -= offsetX;
+      this.p1.y -= offsetY;
+    }
+    if (!this.p2.pinned) {
+      this.p2.x += offsetX;
+      this.p2.y += offsetY;
+    }
+  }
+
+  draw() {
+    ctx.beginPath();
+    ctx.moveTo(this.p1.x, this.p1.y);
+    ctx.lineTo(this.p2.x, this.p2.y);
+    ctx.strokeStyle = "#000";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+}
+
+function distance(p1, p2) {
+  return Math.hypot(p2.x - p1.x, p2.y - p1.y);
+}
+
+// === Stickman Setup ===
+const points = [];
+
+// Head & Body
+const head = new Point(800, 100);
+const neck = new Point(800, 140);
+const chest = new Point(800, 200);
+const hips = new Point(800, 260);
+
+// Arms
+const leftElbow = new Point(760, 180);
+const rightElbow = new Point(840, 180);
+const leftHand = new Point(740, 200);
+const rightHand = new Point(860, 200);
+
+// Legs
+const leftKnee = new Point(780, 320);
+const rightKnee = new Point(820, 320);
+const leftFoot = new Point(770, 380);
+const rightFoot = new Point(830, 380);
+
+points.push(
+  head, neck, chest, hips,
+  leftElbow, rightElbow, leftHand, rightHand,
+  leftKnee, rightKnee, leftFoot, rightFoot
+);
+
+const sticks = [
+  new Stick(head, neck),
+  new Stick(neck, chest),
+  new Stick(chest, hips),
+  new Stick(chest, leftElbow),
+  new Stick(leftElbow, leftHand),
+  new Stick(chest, rightElbow),
+  new Stick(rightElbow, rightHand),
+  new Stick(hips, leftKnee),
+  new Stick(leftKnee, leftFoot),
+  new Stick(hips, rightKnee),
+  new Stick(rightKnee, rightFoot),
+];
+
+// === Enemies ===
+class Enemy {
+  constructor(x, y) {
+    this.x = x;
+    this.y = y;
+    this.radius = 25;
+    this.speed = 1.3 + Math.random();
+  }
+
+  update() {
+    const target = hips;
+    const dx = target.x - this.x;
+    const dy = target.y - this.y;
+    const dist = Math.hypot(dx, dy);
+    const dirX = dx / dist;
+    const dirY = dy / dist;
+    this.x += dirX * this.speed;
+    this.y += dirY * this.speed;
+
+    for (let p of points) {
+      if (distance(this, p) < this.radius + 10) {
+        health -= 0.3;
+        health = Math.max(0, health);
+        break;
+      }
+    }
+  }
+
+  draw() {
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+    ctx.fillStyle = "red";
+    ctx.fill();
+  }
+}
+
+const enemies = [];
+
+setInterval(() => {
+  const edge = Math.random() < 0.5 ? 0 : canvas.width;
+  const y = Math.random() * canvas.height;
+  enemies.push(new Enemy(edge, y));
+}, 3000); // spawn every 3s
+
+function applyControls() {
+  const speed = 1.5;
+  let xf = 0, yf = 0;
+  if (keys['a']) xf = -speed;
+  if (keys['d']) xf = speed;
+  if (keys['w']) yf = -speed;
+  if (keys['s']) yf = speed;
+
+  for (let p of points) {
+    p.applyForce(xf, yf);
+  }
+}
+
+function drawHealthBar() {
+  const barWidth = 300;
+  const barHeight = 25;
+  const x = 20;
+  const y = 20;
+
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(x - 2, y - 2, barWidth + 4, barHeight + 4);
+
+  ctx.fillStyle = "#f00";
+  ctx.fillRect(x, y, (health / 100) * barWidth, barHeight);
+
+  ctx.strokeStyle = "#000";
+  ctx.strokeRect(x, y, barWidth, barHeight);
+
+  ctx.font = "18px Arial";
+  ctx.fillStyle = "#000";
+  ctx.fillText("Health: " + Math.floor(health), x + 5, y + 18);
+}
+
+// === Main Loop ===
+function update() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  applyControls();
+
+  for (let p of points) {
+    p.update();
+    p.constrain();
+  }
+
+  for (let i = 0; i < 5; i++) {
+    for (let s of sticks) s.update();
+  }
+
+  for (let s of sticks) s.draw();
+
+  for (let p of points) {
+    p.draw(p === head); // draw head as circle
+  }
+
+  enemies.forEach(enemy => {
+    enemy.update();
+    enemy.draw();
+  });
+
+  drawHealthBar();
+
+  if (health > 0) {
+    requestAnimationFrame(update);
+  } else {
+    ctx.font = "60px Arial";
+    ctx.fillStyle = "black";
+    ctx.fillText("Game Over", canvas.width / 2 - 150, canvas.height / 2);
+  }
+}
+
+update();
+</script>
+</body>
+</html>
